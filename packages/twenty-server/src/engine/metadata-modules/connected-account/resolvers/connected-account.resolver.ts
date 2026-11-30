@@ -21,6 +21,7 @@ import { ConnectedAccountMetadataService } from 'src/engine/metadata-modules/con
 import { ApplicationConnectedAccountDTO } from 'src/engine/metadata-modules/connected-account/dtos/application-connected-account.dto';
 import { ConnectedAccountPublicDTO } from 'src/engine/metadata-modules/connected-account/dtos/connected-account-public.dto';
 import { ConnectedAccountDTO } from 'src/engine/metadata-modules/connected-account/dtos/connected-account.dto';
+import { UpdateConnectedAccountVisibilityInput } from 'src/engine/metadata-modules/connected-account/dtos/update-connected-account-visibility.input';
 import { ConnectedAccountGraphqlApiExceptionInterceptor } from 'src/engine/metadata-modules/connected-account/interceptors/connected-account-graphql-api-exception.interceptor';
 import { buildPublicConnectedAccount } from 'src/engine/metadata-modules/connected-account/utils/build-public-connected-account.util';
 import { AuthGraphqlApiExceptionFilter } from 'src/engine/core-modules/auth/filters/auth-graphql-api-exception.filter';
@@ -110,6 +111,25 @@ export class ConnectedAccountResolver {
     });
 
     return buildPublicConnectedAccount(deleted);
+  }
+
+  @Mutation(() => ConnectedAccountPublicDTO)
+  @UseGuards(CustomPermissionGuard)
+  async updateConnectedAccountVisibility(
+    @Args('input') input: UpdateConnectedAccountVisibilityInput,
+    @AuthWorkspace() workspace: WorkspaceEntity,
+    @AuthUserWorkspaceId() userWorkspaceId: string,
+  ): Promise<ConnectedAccountPublicDTO> {
+    const updated = await this.connectedAccountMetadataService.updateVisibility(
+      {
+        id: input.id,
+        visibility: input.visibility,
+        userWorkspaceId,
+        workspaceId: workspace.id,
+      },
+    );
+
+    return buildPublicConnectedAccount(updated);
   }
 
   @Mutation(() => ConnectedAccountPublicDTO)
