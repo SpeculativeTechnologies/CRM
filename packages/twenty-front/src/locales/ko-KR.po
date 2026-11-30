@@ -9910,6 +9910,11 @@ msgstr "모두"
 msgid "Everyone in the workspace"
 msgstr "워크스페이스의 모든 사용자"
 
+#. js-lingui-id: WNwFtg
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Everyone in this workspace will be able to send email from {accountHandle}. You keep managing its sync settings."
+msgstr ""
+
 #. js-lingui-id: wqF3jl
 #: src/modules/settings/accounts/components/SettingsAccountsCalendarVisibilitySettingsCard.tsx
 #: src/modules/settings/accounts/components/SettingsAccountsMessageFolderCard.tsx
@@ -17161,6 +17166,11 @@ msgstr "본인만"
 msgid "Only you will be able to see your emails and events"
 msgstr "본인만 이메일과 이벤트를 볼 수 있습니다"
 
+#. js-lingui-id: VSyFc1
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Only you will be able to send email from {accountHandle}."
+msgstr ""
+
 #. js-lingui-id: 1TNIig
 #: src/modules/log-console/components/LogConsole.tsx
 #: src/modules/settings/data-model/objects/forms/components/SettingsDataModelObjectAboutForm.tsx
@@ -21461,11 +21471,14 @@ msgid "Share this link to invite users to join your workspace"
 msgstr "이 링크를 공유하여 사용자를 워크스페이스에 초대하세요"
 
 #. js-lingui-id: bM7Rp3
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
 #: src/pages/settings/applications/SettingsApplicationConnectionDetail.tsx
 msgid "Share with workspace"
 msgstr "워크스페이스와 공유"
 
 #. js-lingui-id: lX0SIS
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
 #: src/pages/settings/applications/SettingsApplicationConnectionDetail.tsx
 msgid "Share with workspace?"
 msgstr "워크스페이스와 공유?"
@@ -21483,6 +21496,11 @@ msgstr "공유 이메일"
 #. js-lingui-id: iZYfeB
 #: src/modules/onboarding/components/free-credits/OnboardingFreeCreditsPopoverContent.tsx
 msgid "Shared inbox emails"
+msgstr ""
+
+#. js-lingui-id: 9v9WW4
+#: src/modules/settings/components/SettingsConnectedAccountsTableRow.tsx
+msgid "Shared with workspace"
 msgstr ""
 
 #. js-lingui-id: Z+MFnO
@@ -22259,6 +22277,21 @@ msgstr "{applicationName} 녹화 중지"
 #: src/modules/ai/components/internal/SendMessageButton.tsx
 msgid "Stop response"
 msgstr "응답 중지"
+
+#. js-lingui-id: YRwdh4
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Stop sharing"
+msgstr ""
+
+#. js-lingui-id: LRQgkV
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Stop sharing with workspace"
+msgstr ""
+
+#. js-lingui-id: KDAr37
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Stop sharing with workspace?"
+msgstr ""
 
 #. js-lingui-id: BrrIs8
 #: src/modules/settings/billing/constants/UsageLimitResourceTypeLabels.ts

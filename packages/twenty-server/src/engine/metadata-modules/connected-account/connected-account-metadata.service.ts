@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import { In, IsNull, Repository } from 'typeorm';
 
+import { PermissionFlagType } from 'twenty-shared/constants';
+
 import {
   ConnectedAccountProvider,
   EmailOperation,
@@ -25,12 +27,16 @@ import {
   ConnectedAccountException,
   ConnectedAccountExceptionCode,
 } from 'src/engine/metadata-modules/connected-account/connected-account.exception';
-import { ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
+import {
+  ConnectedAccountEntity,
+  type ConnectedAccountVisibility,
+} from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
 import { type ConnectedAccountDeletedEvent } from 'src/engine/metadata-modules/connected-account/types/connected-account-deleted.type';
 import { type ConnectedAccountUsableByCaller } from 'src/engine/metadata-modules/connected-account/types/connected-account-usable-by-caller.type';
 import { buildConnectedAccountUsableByCallerWhere } from 'src/engine/metadata-modules/connected-account/utils/build-connected-account-usable-by-caller-where.util';
 import { getConnectedAccountAdministrationPermissionFlag } from 'src/engine/metadata-modules/connected-account/utils/get-connected-account-administration-permission-flag.util';
 import { isConnectedAccountUsableByCaller } from 'src/engine/metadata-modules/connected-account/utils/is-connected-account-usable-by-caller.util';
+import { isWorkspaceShareableMailboxProvider } from 'src/engine/metadata-modules/connected-account/utils/is-workspace-shareable-mailbox-provider.util';
 import { MESSAGE_CHANNEL_DELETED_EVENT } from 'src/engine/metadata-modules/message-channel/constants/message-channel-deleted.constant';
 import { MessageChannelEntity } from 'src/engine/metadata-modules/message-channel/entities/message-channel.entity';
 import { type MessageChannelDeletedEvent } from 'src/engine/metadata-modules/message-channel/types/message-channel-deleted.type';
@@ -346,6 +352,65 @@ export class ConnectedAccountMetadataService {
     const entity = this.repository.create(data);
 
     return this.repository.save(entity);
+  }
+
+  async updateVisibility({
+    id,
+    visibility,
+    userWorkspaceId,
+    workspaceId,
+  }: {
+    id: string;
+    visibility: ConnectedAccountVisibility;
+    userWorkspaceId: string;
+    workspaceId: string;
+  }): Promise<ConnectedAccountEntity> {
+    if (visibility !== 'user' && visibility !== 'workspace') {
+      throw new ConnectedAccountException(
+        `Invalid connected account visibility "${visibility}"`,
+        ConnectedAccountExceptionCode.INVALID_CONNECTED_ACCOUNT_INPUT,
+      );
+    }
+
+    const connectedAccount = await this.findByIdOrThrow({ id, workspaceId });
+
+    if (!isWorkspaceShareableMailboxProvider(connectedAccount.provider)) {
+      throw new ConnectedAccountException(
+        `Connected account ${id} (${connectedAccount.provider}) cannot be shared as a mailbox`,
+        ConnectedAccountExceptionCode.INVALID_CONNECTED_ACCOUNT_INPUT,
+      );
+    }
+
+    // Sharing lets every member send as this address, so only its owner can
+    // offer it, and only if they also administer the workspace. Taking it
+    // back follows the usual administration rule.
+    const isAllowed =
+      visibility === 'workspace'
+        ? connectedAccount.userWorkspaceId === userWorkspaceId &&
+          (await this.permissionsService.userHasWorkspaceSettingPermission({
+            userWorkspaceId,
+            workspaceId,
+            setting: PermissionFlagType.WORKSPACE,
+            applicationId: undefined,
+          }))
+        : await this.isAdministrableByCaller({
+            connectedAccount,
+            userWorkspaceId,
+            workspaceId,
+          });
+
+    if (!isAllowed) {
+      throw new ConnectedAccountException(
+        `User workspace ${userWorkspaceId} cannot change the visibility of connected account ${id}`,
+        ConnectedAccountExceptionCode.CONNECTED_ACCOUNT_OWNERSHIP_VIOLATION,
+      );
+    }
+
+    if (connectedAccount.visibility === visibility) {
+      return connectedAccount;
+    }
+
+    return this.update({ id, workspaceId, data: { visibility } });
   }
 
   async update({

@@ -9910,6 +9910,11 @@ msgstr "כולם"
 msgid "Everyone in the workspace"
 msgstr "כל המשתמשים בסביבת העבודה"
 
+#. js-lingui-id: WNwFtg
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Everyone in this workspace will be able to send email from {accountHandle}. You keep managing its sync settings."
+msgstr ""
+
 #. js-lingui-id: wqF3jl
 #: src/modules/settings/accounts/components/SettingsAccountsCalendarVisibilitySettingsCard.tsx
 #: src/modules/settings/accounts/components/SettingsAccountsMessageFolderCard.tsx
@@ -17161,6 +17166,11 @@ msgstr "רק אתה"
 msgid "Only you will be able to see your emails and events"
 msgstr "רק אתה תוכל לראות את האימיילים והאירועים שלך"
 
+#. js-lingui-id: VSyFc1
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Only you will be able to send email from {accountHandle}."
+msgstr ""
+
 #. js-lingui-id: 1TNIig
 #: src/modules/log-console/components/LogConsole.tsx
 #: src/modules/settings/data-model/objects/forms/components/SettingsDataModelObjectAboutForm.tsx
@@ -21461,11 +21471,14 @@ msgid "Share this link to invite users to join your workspace"
 msgstr ""
 
 #. js-lingui-id: bM7Rp3
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
 #: src/pages/settings/applications/SettingsApplicationConnectionDetail.tsx
 msgid "Share with workspace"
 msgstr "שתף עם המרחב"
 
 #. js-lingui-id: lX0SIS
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
 #: src/pages/settings/applications/SettingsApplicationConnectionDetail.tsx
 msgid "Share with workspace?"
 msgstr "שתף עם המרחב?"
@@ -21483,6 +21496,11 @@ msgstr "דוא\"ל משותף"
 #. js-lingui-id: iZYfeB
 #: src/modules/onboarding/components/free-credits/OnboardingFreeCreditsPopoverContent.tsx
 msgid "Shared inbox emails"
+msgstr ""
+
+#. js-lingui-id: 9v9WW4
+#: src/modules/settings/components/SettingsConnectedAccountsTableRow.tsx
+msgid "Shared with workspace"
 msgstr ""
 
 #. js-lingui-id: Z+MFnO
@@ -22259,6 +22277,21 @@ msgstr "הפסק הקלטה עבור {applicationName}"
 #: src/modules/ai/components/internal/SendMessageButton.tsx
 msgid "Stop response"
 msgstr "הפסק תגובה"
+
+#. js-lingui-id: YRwdh4
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Stop sharing"
+msgstr ""
+
+#. js-lingui-id: LRQgkV
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Stop sharing with workspace"
+msgstr ""
+
+#. js-lingui-id: KDAr37
+#: src/modules/settings/accounts/components/SettingsAccountsRowDropdownMenu.tsx
+msgid "Stop sharing with workspace?"
+msgstr ""
 
 #. js-lingui-id: BrrIs8
 #: src/modules/settings/billing/constants/UsageLimitResourceTypeLabels.ts

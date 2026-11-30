@@ -4,6 +4,8 @@ import { SettingsConnectedAccountIcon } from '@/settings/accounts/components/Set
 import { TableCell } from '@/ui/layout/table/components/TableCell';
 import { TableRow } from '@/ui/layout/table/components/TableRow';
 import { styled } from '@linaria/react';
+import { useLingui } from '@lingui/react/macro';
+import { Tag } from 'twenty-ui/primitives/data-display';
 import { useTheme, themeCssVariables } from 'twenty-ui/theme';
 
 const StyledNameCell = styled.div`
@@ -30,6 +32,7 @@ export const SettingsConnectedAccountsTableRow = ({
   account,
 }: SettingsConnectedAccountsTableRowProps) => {
   const theme = useTheme();
+  const { t } = useLingui();
   const IconComponent = SettingsConnectedAccountIcon({ account });
 
   return (
@@ -42,6 +45,9 @@ export const SettingsConnectedAccountsTableRow = ({
               stroke={theme.icon.stroke.sm}
             />
             {account.handle}
+            {account.visibility === 'workspace' && (
+              <Tag color="blue">{t`Shared with workspace`}</Tag>
+            )}
           </StyledNameCell>
         </TableCell>
         <TableCell align="right">

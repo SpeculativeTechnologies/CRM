@@ -10,6 +10,7 @@ import {
 } from 'twenty-shared/types';
 import { getSettingsPath, isDefined } from 'twenty-shared/utils';
 
+import { useHasPermissionFlag } from '@/settings/roles/hooks/useHasPermissionFlag';
 import { useTriggerProviderReconnect } from '@/settings/accounts/hooks/useTriggerProviderReconnect';
 import { ConfirmationDialog } from '@/ui/layout/dialog/components/ConfirmationDialog';
 import { useDialog } from '@/ui/layout/dialog/hooks/useDialog';
@@ -23,11 +24,15 @@ import {
   IconRefresh,
   IconTrash,
   IconUnlink,
+  IconUsers,
+  IconLock,
 } from 'twenty-ui/icon';
 import { Dropdown, LightIconButton } from 'twenty-ui/components';
 import { Link } from 'react-router-dom';
 import { DELETE_CONNECTED_ACCOUNT } from '../graphql/mutations/deleteConnectedAccount';
 import { DISCONNECT_CONNECTED_ACCOUNT } from '../graphql/mutations/disconnectConnectedAccount';
+import { UPDATE_CONNECTED_ACCOUNT_VISIBILITY } from '../graphql/mutations/updateConnectedAccountVisibility';
+import { PermissionFlagType } from '~/generated-metadata/graphql';
 import { isConnectedAccountEligibleForProviderReconnect } from '../constants/isConnectedAccountEligibleForProviderReconnect.const';
 
 type SettingsAccountsRowDropdownMenuProps = {
@@ -40,6 +45,8 @@ export const SettingsAccountsRowDropdownMenu = ({
   const dropdownId = `settings-account-row-${account.id}`;
   const deleteAccountModalId = `delete-account-modal-${account.id}`;
   const disconnectAccountModalId = `disconnect-account-modal-${account.id}`;
+  const shareAccountModalId = `share-account-modal-${account.id}`;
+  const stopSharingAccountModalId = `stop-sharing-account-modal-${account.id}`;
   const accountHandle = account.handle;
 
   const { t } = useLingui();
@@ -52,7 +59,19 @@ export const SettingsAccountsRowDropdownMenu = ({
   const [disconnectConnectedAccountMutation] = useMutation(
     DISCONNECT_CONNECTED_ACCOUNT,
   );
+  const [updateConnectedAccountVisibilityMutation] = useMutation(
+    UPDATE_CONNECTED_ACCOUNT_VISIBILITY,
+  );
   const { triggerProviderReconnect } = useTriggerProviderReconnect();
+  const hasWorkspacePermission = useHasPermissionFlag(
+    PermissionFlagType.WORKSPACE,
+  );
+
+  const isSharedWithWorkspace = account.visibility === 'workspace';
+  const canShareWithWorkspace =
+    !isSharedWithWorkspace &&
+    hasWorkspacePermission &&
+    !isDefined(account.archivedAt);
 
   const hasPendingConfiguration =
     account.messageChannels.some(
@@ -77,6 +96,13 @@ export const SettingsAccountsRowDropdownMenu = ({
   const disconnectAccount = async () => {
     await disconnectConnectedAccountMutation({
       variables: { id: account.id },
+    });
+    await apolloClient.refetchQueries({ include: 'active' });
+  };
+
+  const updateVisibility = async (visibility: 'user' | 'workspace') => {
+    await updateConnectedAccountVisibilityMutation({
+      variables: { input: { id: account.id, visibility } },
     });
     await apolloClient.refetchQueries({ include: 'active' });
   };
@@ -142,6 +168,22 @@ export const SettingsAccountsRowDropdownMenu = ({
                 }}
               >{t`Reconnect`}</Dropdown.ActionItem>
             )}
+            {canShareWithWorkspace && (
+              <Dropdown.ActionItem
+                startIcon={<IconUsers />}
+                onClick={() => {
+                  openDialog(shareAccountModalId);
+                }}
+              >{t`Share with workspace`}</Dropdown.ActionItem>
+            )}
+            {isSharedWithWorkspace && (
+              <Dropdown.ActionItem
+                startIcon={<IconLock />}
+                onClick={() => {
+                  openDialog(stopSharingAccountModalId);
+                }}
+              >{t`Stop sharing with workspace`}</Dropdown.ActionItem>
+            )}
             {!isDefined(account.archivedAt) && (
               <Dropdown.ActionItem
                 startIcon={<IconUnlink />}
@@ -172,6 +214,29 @@ export const SettingsAccountsRowDropdownMenu = ({
         }
         onConfirmClick={disconnectAccount}
         confirmButtonText={t`Disconnect account`}
+      />
+      <ConfirmationDialog
+        dialogId={shareAccountModalId}
+        title={t`Share with workspace?`}
+        subtitle={
+          <Trans>
+            Everyone in this workspace will be able to send email from{' '}
+            {accountHandle}. You keep managing its sync settings.
+          </Trans>
+        }
+        onConfirmClick={() => updateVisibility('workspace')}
+        confirmButtonText={t`Share with workspace`}
+      />
+      <ConfirmationDialog
+        dialogId={stopSharingAccountModalId}
+        title={t`Stop sharing with workspace?`}
+        subtitle={
+          <Trans>
+            Only you will be able to send email from {accountHandle}.
+          </Trans>
+        }
+        onConfirmClick={() => updateVisibility('user')}
+        confirmButtonText={t`Stop sharing`}
       />
       <ConfirmationDialog
         dialogId={deleteAccountModalId}
