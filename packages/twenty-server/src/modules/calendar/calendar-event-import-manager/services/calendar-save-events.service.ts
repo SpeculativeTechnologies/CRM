@@ -28,7 +28,7 @@ export class CalendarSaveEventsService {
   ): Promise<{ calendarEventIds: string[] }> {
     const authContext = buildSystemAuthContext(workspaceId);
 
-    const { savedParticipantIds, calendarEventIds } =
+    const { savedParticipantIds, calendarEventIds, largeCalendarEventIds } =
       await this.workspaceOrmManager.executeInWorkspaceContext(
         async () => {
           const calendarChannelEventAssociationRepository =
@@ -49,6 +49,7 @@ export class CalendarSaveEventsService {
 
           const {
             saveOperations,
+            largeCalendarEventIds,
             participantsOfNewEvents,
             participantsOfExistingEvents,
           } = buildCalendarEventSaveOperations({
@@ -123,6 +124,7 @@ export class CalendarSaveEventsService {
           );
 
           return {
+            largeCalendarEventIds,
             savedParticipantIds: participantOperations.participantsToInsert.map(
               (participant) => participant.id,
             ),
@@ -143,6 +145,7 @@ export class CalendarSaveEventsService {
     await this.calendarEventParticipantService.matchParticipantsAndEnqueueContactCreationJob(
       {
         savedParticipantIds,
+        largeCalendarEventIds,
         calendarEventIds,
         calendarChannel,
         connectedAccount,
