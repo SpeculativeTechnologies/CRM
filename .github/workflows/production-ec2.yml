@@ -99,6 +99,15 @@ jobs:
           [[ "$(jq -r .image <<<"$record")" == "$IMAGE" ]]
           [[ "$(jq -r .deployment_id <<<"$record")" == "$STAGED_ID" ]]
 
+      - name: Protect individual destination fields in action and CLI diagnostics
+        env:
+          CONFIG: ${{ secrets.CRM_EC2_CONFIG }}
+        run: |
+          set -euo pipefail
+          jq -e 'type == "object" and length > 0 and all(.[]; type == "string" and
+            test("^[a-zA-Z0-9.:/+_-]+$"))' <<<"$CONFIG" >/dev/null
+          jq -r '.[] | "::add-mask::" + .' <<<"$CONFIG"
+
       - name: Obtain short-lived host access
         uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
