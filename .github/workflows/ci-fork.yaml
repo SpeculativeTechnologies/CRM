@@ -54,6 +54,8 @@ jobs:
             .github/workflows/sync-upstream.yaml \
             .github/workflows/deploy-staging.yml \
             .github/workflows/deploy-production.yml \
+            .github/workflows/production-ec2.yml \
+            .github/workflows/check-release-registry.yml \
             .github/workflows/staging-signoff.yml \
             .github/workflows/cd-deploy-cloud.yaml \
             .github/workflows/pr-checks-agent.yaml \
@@ -64,6 +66,7 @@ jobs:
         run: |
           bash -n deploy/cloud-rehearse.sh
           shellcheck deploy/cloud-rehearse.sh
+          shellcheck deploy/cloud-ec2-release.sh
           python3 -m unittest discover -s deploy/sync-tests -p "test_*.py"
           python3 -m unittest discover -s deploy/cloud-tests -p "test_*.py"
           python3 -m unittest discover -s deploy/migration-test -p "test_*.py"

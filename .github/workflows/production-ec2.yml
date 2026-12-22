@@ -1,0 +1,167 @@
+name: Guarded EC2 transport
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+    secrets:
+      # Resolved on the production environment, never supplied by the caller.
+      CRM_EC2_CONFIG:
+        required: false
+      SLACK_DEPLOY_WEBHOOK:
+        required: false
+
+permissions: {}
+
+jobs:
+  begin:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+      checks: read
+    outputs:
+      image: ${{ steps.attempt.outputs.image }}
+      deployment_id: ${{ steps.attempt.outputs.deployment_id }}
+      staged_id: ${{ steps.staged.outputs.deployment_id }}
+    steps:
+      - name: Require a manual production promotion on main
+        env:
+          TRANSPORT: ${{ vars.PRODUCTION_TRANSPORT }}
+          SHA: ${{ inputs.ref }}
+        run: |
+          [[ "$GITHUB_WORKFLOW" == 'Deploy to production' && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_REF" == refs/heads/main && "$TRANSPORT" == ec2 ]]
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]]
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require reviewed source and the exact signed-off staging deployment
+        id: staged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.ref }}
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/main
+          GITHUB_OUTPUT='' node .github/scripts/release-record.mjs artifact "$SHA"
+          node .github/scripts/release-record.mjs promote "$SHA"
+
+      - name: Open a pending record for this attempt
+        id: attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.ref }}
+          IMAGE: ${{ steps.staged.outputs.image }}
+          RELEASE_ENVIRONMENT: production
+          RELEASE_RESULT: pending
+        run: |
+          RELEASE_PAYLOAD=$(jq -nc --arg sha "$SHA" --arg image "$IMAGE" \
+            '{kind:"production-artifact",sha:$sha,image:$image}')
+          export RELEASE_PAYLOAD
+          node .github/scripts/release-record.mjs publish "$SHA"
+
+  release:
+    needs: begin
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Only this environment-gated job can access AWS. Its registry token has
+    # no repository or deployment write permissions.
+    permissions:
+      contents: read
+      checks: read
+      deployments: read
+      packages: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Recheck the promotion after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.ref }}
+          TRANSPORT: ${{ vars.PRODUCTION_TRANSPORT }}
+          STAGED_ID: ${{ needs.begin.outputs.staged_id }}
+          IMAGE: ${{ needs.begin.outputs.image }}
+        run: |
+          [[ "$TRANSPORT" == ec2 && "$GITHUB_REF" == refs/heads/main ]]
+          git merge-base --is-ancestor "$SHA" origin/main
+          node .github/scripts/release-record.mjs artifact "$SHA"
+          record=$(node .github/scripts/release-record.mjs promote "$SHA")
+          [[ "$(jq -r .image <<<"$record")" == "$IMAGE" ]]
+          [[ "$(jq -r .deployment_id <<<"$record")" == "$STAGED_ID" ]]
+
+      - name: Obtain short-lived host access
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: ${{ fromJSON(secrets.CRM_EC2_CONFIG).roleArn }}
+          aws-region: ${{ fromJSON(secrets.CRM_EC2_CONFIG).region }}
+          role-session-name: release-${{ github.run_id }}
+          role-duration-seconds: 2700
+          mask-aws-account-id: true
+
+      - name: Rehearse, release and verify via the restricted host command
+        env:
+          CRM_EC2_CONFIG: ${{ secrets.CRM_EC2_CONFIG }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.ref }}
+          IMAGE: ${{ needs.begin.outputs.image }}
+        run: bash deploy/cloud-ec2-release.sh
+
+      - name: Verify the external Access boundary
+        env:
+          HOST: ${{ vars.API_HOSTNAME_PRODUCTION }}
+        run: |
+          [[ "$HOST" =~ ^[a-z0-9.-]+$ ]]
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "https://$HOST/healthz" --max-time 30)
+          [[ "$code" == 403 ]]
+
+  finish:
+    needs: [begin, release]
+    if: always() && needs.begin.outputs.deployment_id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      deployments: write
+    env:
+      SHA: ${{ inputs.ref }}
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_RESULT: ${{ needs.release.result == 'success' && 'success' || 'failure' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Record the actual outcome, including a refused or failed release
+        env:
+          RELEASE_DEPLOYMENT_ID: ${{ needs.begin.outputs.deployment_id }}
+        run: node .github/scripts/release-record.mjs finish "$SHA"
+
+      - name: Advance the production record only after verification
+        if: success() && needs.release.result == 'success'
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/production-target" \
+            -f sha="$SHA" -F force=true >/dev/null
+
+      - name: Announce the release
+        if: always()
+        continue-on-error: true
+        env:
+          WEBHOOK: ${{ secrets.SLACK_DEPLOY_WEBHOOK }}
+          STATUS: ${{ job.status }}
+        run: |
+          [[ -n "$WEBHOOK" ]] || exit 0
+          [[ "$STATUS" == success ]] || RELEASE_RESULT=failure
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          text=$(printf 'Production deploy %s: %s at %s, run by %s\n%s' \
+            "$RELEASE_RESULT" "$GITHUB_REPOSITORY" "${SHA:0:7}" "$GITHUB_ACTOR" "$url")
+          jq -nc --arg text "$text" '{text: $text}' \
+            | curl -sS -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK"
