@@ -25,15 +25,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          fail() { echo "::error::$1" >&2; exit 1; }
           sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/production-target" --jq .object.sha)
-          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
-          record=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&sha=$sha&per_page=100" \
-            --jq '[.[] | select(.payload.kind == "production-artifact")][0]')
-          id=$(jq -er .id <<<"$record")
-          [[ "$(jq -er .payload.sha <<<"$record")" == "$sha" ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq '.[0].state')" == success ]]
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || fail 'Invalid production target'
+          deployments="repos/$GITHUB_REPOSITORY/deployments"
+          records=$(gh api "$deployments?environment=production&sha=$sha&per_page=100")
+          record=$(jq -ce --arg sha "$sha" '
+            first(.[] | select(.payload.kind == "production-artifact"))
+            | select(.sha == $sha and .payload.sha == $sha)' <<<"$records") ||
+            fail 'No matching production artifact'
+          id=$(jq -er '.id | numbers' <<<"$record")
+          statuses=$(gh api "$deployments/$id/statuses?per_page=2")
+          case "$(jq -r '.[0].state' <<<"$statuses")" in
+            success) ;;
+            inactive)
+              # GitHub can deactivate the artifact when its own production
+              # environment job finishes. Require both successes in that run.
+              run=$(jq -er '.[1] | select(.state == "success") | .log_url' <<<"$statuses") ||
+                fail 'Inactive artifact has no preceding success'
+              prefix="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/"
+              [[ "$run" == "$prefix"* && "${run#"$prefix"}" =~ ^[0-9]+$ ]] ||
+                fail 'Missing production run link'
+              job=$(jq -er --arg sha "$sha" '
+                first(.[] | select(.payload.kind == null))
+                | select(.sha == $sha) | .id | numbers' <<<"$records") ||
+                fail 'Missing matching production environment deployment'
+              gh api "$deployments/$job/statuses?per_page=1" |
+                jq -e --arg prefix "$run/job/" '
+                  .[0] | .state == "success" and (.log_url | startswith($prefix)
+                    and (ltrimstr($prefix) | test("^[0-9]+$")))' >/dev/null ||
+                fail 'Production environment job did not succeed in the same run'
+              ;;
+            *) fail 'Latest production artifact failed or is incomplete' ;;
+          esac
           image=$(jq -er .payload.image <<<"$record")
-          [[ "$image" =~ ^ghcr\.io/[a-z0-9/-]+@sha256:[a-f0-9]{64}$ ]]
+          [[ "$image" =~ ^ghcr\.io/[a-z0-9/-]+@sha256:[a-f0-9]{64}$ ]] || fail 'Expected a pinned image'
           DOCKER_CONFIG=$(mktemp -d)
           export DOCKER_CONFIG
           trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
