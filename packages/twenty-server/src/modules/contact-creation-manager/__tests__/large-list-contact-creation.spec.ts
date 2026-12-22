@@ -3,6 +3,7 @@ import {
   MessageChannelType,
   MessageParticipantRole,
 } from 'twenty-shared/types';
+import { isDefined } from 'twenty-shared/utils';
 
 import { type MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { type CalendarChannelEntity } from 'src/engine/metadata-modules/calendar-channel/entities/calendar-channel.entity';
@@ -15,10 +16,12 @@ import { type CalendarEventParticipantWorkspaceEntity } from 'src/modules/calend
 import { type FetchedCalendarEvent } from 'src/modules/calendar/common/types/fetched-calendar-event.type';
 import { type MatchParticipantService } from 'src/modules/match-participant/match-participant.service';
 import { MessageDirection } from 'src/modules/messaging/common/enums/message-direction.enum';
+import { parseAndFormatGmailMessage } from 'src/modules/messaging/message-import-manager/drivers/gmail/utils/parse-and-format-gmail-message.util';
 import { type MessagingMessageFolderAssociationService } from 'src/modules/messaging/message-import-manager/services/messaging-message-folder-association.service';
 import { type MessagingMessageService } from 'src/modules/messaging/message-import-manager/services/messaging-message.service';
 import { MessagingSaveMessagesAndEnqueueContactCreationService } from 'src/modules/messaging/message-import-manager/services/messaging-save-messages-and-enqueue-contact-creation.service';
 import { type MessageWithParticipants } from 'src/modules/messaging/message-import-manager/types/message.type';
+import { filterEmails } from 'src/modules/messaging/message-import-manager/utils/filter-emails.util';
 import { type MessagingMessageParticipantService } from 'src/modules/messaging/message-participant-manager/services/messaging-message-participant.service';
 
 const account = { handle: 'me@example.com' } as ConnectedAccountEntity;
@@ -104,8 +107,12 @@ describe('Contact creation from email recipients', () => {
       'workspace',
     );
 
-    expect(matchMessageParticipants.mock.calls[0][0].participants).toHaveLength(
-      messages.flatMap(({ participants }) => participants).length,
+    expect(matchMessageParticipants.mock.calls[0][0].participants).toEqual(
+      messages.flatMap(({ participants }) =>
+        participants.map(({ handle, role }) =>
+          expect.objectContaining({ handle, role }),
+        ),
+      ),
     );
 
     return creation.contacts();
@@ -113,6 +120,52 @@ describe('Contact creation from email recipients', () => {
 
   it('keeps the sender of an incoming list and matches every participant', async () => {
     expect(await sync([message(guests)])).toEqual([sender]);
+  });
+
+  it('matches a long Gmail Cc list and still accepts a later direct reply from a copied guest', async () => {
+    const copied = Array.from({ length: 300 }, (_, index) => guest(index));
+    const cc = copied
+      .map((address, index) => `"Guest, ${index}" <${address}>`)
+      .join(', ');
+    const directSender = guest(299);
+    const parseIncoming = (id: string, from: string, ccHeader?: string) =>
+      parseAndFormatGmailMessage(
+        {
+          id,
+          threadId: 'thread',
+          historyId: '42',
+          internalDate: '1700000000000',
+          payload: {
+            headers: [
+              { name: 'Message-ID', value: `<${id}@example.org>` },
+              { name: 'From', value: from },
+              { name: 'To', value: account.handle },
+              ...(ccHeader ? [{ name: 'Cc', value: ccHeader }] : []),
+            ],
+          },
+        },
+        account,
+      );
+    const messages = filterEmails(
+      account.handle,
+      [],
+      [
+        parseIncoming('update', sender, cc),
+        parseIncoming('reply', directSender),
+      ].filter(isDefined),
+      [],
+    );
+
+    expect(messages).toHaveLength(2);
+    expect(
+      messages[0].participants
+        .filter(({ role }) => role === MessageParticipantRole.CC)
+        .map(({ handle }) => handle),
+    ).toEqual(copied);
+    expect(await sync(messages)).toEqual([sender, directSender]);
+    expect(
+      await sync(messages, MessageChannelContactAutoCreationPolicy.SENT),
+    ).toEqual([]);
   });
 
   it('counts distinct recipients only, ignoring From, Reply-To and duplicates', async () => {
