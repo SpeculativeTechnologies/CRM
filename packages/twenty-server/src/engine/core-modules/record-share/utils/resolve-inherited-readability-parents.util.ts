@@ -1,5 +1,9 @@
 /* @license Enterprise */
 
+import {
+  DEFAULT_RELATIONS_OBJECTS_STANDARD_IDS,
+  STANDARD_OBJECTS,
+} from 'twenty-shared/metadata';
 import { FieldMetadataType } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 
@@ -20,6 +24,72 @@ import { isManyToOneFlatFieldMetadata } from 'src/engine/twenty-orm/utils/is-man
 
 type RelationFlatFieldMetadata =
   OrmFlatFieldMetadata<MorphOrRelationFieldMetadataType>;
+
+// Some upgraded workspaces still have the pre-2.23 target fields, but the
+// inherited access rules refer to their new deterministic identifiers.
+const LEGACY_TARGET_FIELD_IDENTIFIERS = {
+  timelineActivity: '20202020-c414-45b9-a60a-ac27aa96229f',
+  attachment: '20202020-4f4b-4503-a6fc-6b982f3dffb5',
+  noteTarget: '20202020-38ca-4aab-92f5-8a605ca2e4c5',
+  taskTarget: '20202020-c8a0-4e85-a016-87e2349cfbec',
+} as const;
+
+const resolveLegacyTarget = ({
+  flatObjectMetadata,
+  flatObjectMetadataMaps,
+  relationFlatFieldMetadatas,
+  declaredIdentifier,
+}: {
+  flatObjectMetadata: FlatObjectMetadata;
+  flatObjectMetadataMaps: FlatEntityMaps<FlatObjectMetadata>;
+  relationFlatFieldMetadatas: RelationFlatFieldMetadata[];
+  declaredIdentifier: string;
+}): RelationFlatFieldMetadata[] => {
+  const objectName = DEFAULT_RELATIONS_OBJECTS_STANDARD_IDS.find(
+    (name) =>
+      STANDARD_OBJECTS[name].universalIdentifier ===
+      flatObjectMetadata.universalIdentifier,
+  );
+
+  if (!isDefined(objectName)) {
+    return [];
+  }
+
+  const target =
+    objectName === 'attachment'
+      ? {
+          name: 'targetNote',
+          field: STANDARD_OBJECTS.attachment.fields.targetNote,
+          object: STANDARD_OBJECTS.note,
+        }
+      : {
+          name: 'targetPerson',
+          field: STANDARD_OBJECTS[objectName].fields.targetPerson,
+          object: STANDARD_OBJECTS.person,
+        };
+
+  if (declaredIdentifier !== target.field.universalIdentifier) {
+    return [];
+  }
+
+  // Never infer a sharing relationship from a matching field name alone.
+  return relationFlatFieldMetadatas.filter(
+    (field) =>
+      field.universalIdentifier ===
+        LEGACY_TARGET_FIELD_IDENTIFIERS[objectName] &&
+      field.applicationId === flatObjectMetadata.applicationId &&
+      field.name === target.name &&
+      field.isActive &&
+      field.type === FieldMetadataType.MORPH_RELATION &&
+      isManyToOneFlatFieldMetadata(field) &&
+      field.morphId ===
+        STANDARD_OBJECTS[objectName].morphIds.targetMorphId.morphId &&
+      isDefined(field.relationTargetObjectMetadataId) &&
+      flatObjectMetadataMaps.universalIdentifierById[
+        field.relationTargetObjectMetadataId
+      ] === target.object.universalIdentifier,
+  );
+};
 
 const isOneToMany = (flatFieldMetadata: RelationFlatFieldMetadata): boolean =>
   flatFieldMetadata.settings?.relationType === RelationType.ONE_TO_MANY;
@@ -146,12 +216,24 @@ export const resolveInheritedReadabilityParents = ({
   });
   const declaredFlatFieldMetadatas = (
     flatObjectMetadata.readabilityParentFieldUniversalIdentifiers ?? []
-  ).flatMap((universalIdentifier) =>
-    relationFlatFieldMetadatas.filter(
-      (flatFieldMetadata) =>
-        flatFieldMetadata.universalIdentifier === universalIdentifier,
-    ),
-  );
+  ).flatMap((universalIdentifier) => {
+    if (
+      isDefined(
+        flatFieldMetadataMaps.byUniversalIdentifier[universalIdentifier],
+      )
+    ) {
+      return relationFlatFieldMetadatas.filter(
+        (field) => field.universalIdentifier === universalIdentifier,
+      );
+    }
+
+    return resolveLegacyTarget({
+      flatObjectMetadata,
+      flatObjectMetadataMaps,
+      relationFlatFieldMetadatas,
+      declaredIdentifier: universalIdentifier,
+    });
+  });
 
   return [
     ...resolveColumnParents({

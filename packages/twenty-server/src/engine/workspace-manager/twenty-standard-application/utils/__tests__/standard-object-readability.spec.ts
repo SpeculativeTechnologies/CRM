@@ -141,6 +141,91 @@ describe('Standard object readability', () => {
     },
   );
 
+  // Before 2.23, the four standard target relations had fixed identifiers.
+  // Model a workspace that kept one while adopting the current access rule.
+  const resolveWithLegacyTarget = (
+    objectName: 'attachment' | 'timelineActivity' | 'noteTarget' | 'taskTarget',
+    legacyIdentifier: string,
+    overrides: {
+      morphId?: string;
+      applicationId?: string;
+      isActive?: boolean;
+      name?: string;
+      relationTargetObjectMetadataId?: string;
+    } = {},
+  ) => {
+    const currentIdentifier =
+      INHERITED_STANDARD_OBJECT_PARENT_FIELDS[objectName].universalIdentifier;
+    const { flatFieldMetadataMaps, flatObjectMetadataMaps } = allFlatEntityMaps;
+    const currentField =
+      flatFieldMetadataMaps.byUniversalIdentifier[currentIdentifier]!;
+
+    return resolveInheritedReadabilityParents({
+      flatObjectMetadata: findStandardFlatObjectMetadata(objectName)!,
+      flatObjectMetadataMaps,
+      flatFieldMetadataMaps: {
+        ...flatFieldMetadataMaps,
+        byUniversalIdentifier: {
+          ...flatFieldMetadataMaps.byUniversalIdentifier,
+          [currentIdentifier]: undefined,
+          [legacyIdentifier]: {
+            ...currentField,
+            universalIdentifier: legacyIdentifier,
+            ...overrides,
+          },
+        },
+        universalIdentifierById: {
+          ...flatFieldMetadataMaps.universalIdentifierById,
+          [currentField.id]: legacyIdentifier,
+        },
+      },
+    });
+  };
+
+  const legacyTimelineTarget = '20202020-c414-45b9-a60a-ac27aa96229f';
+
+  it.each([
+    ['timelineActivity', legacyTimelineTarget],
+    ['attachment', '20202020-4f4b-4503-a6fc-6b982f3dffb5'],
+    ['noteTarget', '20202020-38ca-4aab-92f5-8a605ca2e4c5'],
+    ['taskTarget', '20202020-c8a0-4e85-a016-87e2349cfbec'],
+  ] as const)(
+    'should resolve the same parents for a legacy %s link',
+    (objectName, identifier) => {
+      const expected = resolveParents(objectName);
+
+      expect(expected).toContainEqual(
+        expect.objectContaining({ joinColumnName: 'targetCompanyId' }),
+      );
+      expect(resolveWithLegacyTarget(objectName, identifier)).toEqual(expected);
+    },
+  );
+
+  it('should ignore a lookalike target with an unknown identifier', () => {
+    expect(resolveWithLegacyTarget('timelineActivity', 'custom-field')).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    { morphId: 'unrelated-group' },
+    { applicationId: 'unrelated-application' },
+    { isActive: false },
+    { name: 'unrelatedLink' },
+    {
+      relationTargetObjectMetadataId:
+        findStandardFlatObjectMetadata('company')!.id,
+    },
+  ])('should reject a mismatched legacy timeline target %j', (overrides) => {
+    expect(
+      resolveWithLegacyTarget(
+        'timelineActivity',
+        legacyTimelineTarget,
+        overrides,
+      ),
+    ).toEqual([]);
+  });
+
   it('resolves every attachment target as a parent of attachment', () => {
     const parentJoinColumnNames = resolveParents('attachment')
       .map((parent) => (parent.kind === 'column' ? parent.joinColumnName : ''))
