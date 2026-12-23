@@ -16,6 +16,7 @@ import { MessageCalendarTargetReadinessService } from 'src/engine/core-modules/t
 import { CalendarChannelEntity } from 'src/engine/metadata-modules/calendar-channel/entities/calendar-channel.entity';
 import { ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { getWorkspaceContext } from 'src/engine/twenty-orm/storage/orm-workspace-context.storage';
 import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { type CalendarEventWorkspaceEntity } from 'src/modules/calendar/common/standard-objects/calendar-event.workspace-entity';
@@ -124,23 +125,7 @@ export class TimelineCalendarEventService {
         },
       });
 
-      const callRecordingRepository =
-        this.workspaceOrmManager.getRepository<CallRecordingWorkspaceEntity>(
-          'callRecording',
-          { shouldBypassPermissionChecks: true },
-        );
-
-      const callRecordings = await callRecordingRepository.find({
-        where: {
-          calendarEventId: Any(ids),
-        },
-        select: {
-          id: true,
-          status: true,
-          applicationId: true,
-          calendarEventId: true,
-        },
-      });
+      const callRecordings = await this.getCallRecordingsForEvents(ids);
 
       const callRecordingsByCalendarEventId = callRecordings.reduce<
         Map<
@@ -341,6 +326,31 @@ export class TimelineCalendarEventService {
         relatedPersonIds: personIds,
       };
     }, authContext);
+  }
+
+  private async getCallRecordingsForEvents(calendarEventIds: string[]) {
+    // Older workspaces can have calendar events without a recording object.
+    if (
+      !isDefined(getWorkspaceContext().objectIdByNameSingular.callRecording)
+    ) {
+      return [];
+    }
+
+    const callRecordingRepository =
+      this.workspaceOrmManager.getRepository<CallRecordingWorkspaceEntity>(
+        'callRecording',
+        { shouldBypassPermissionChecks: true },
+      );
+
+    return callRecordingRepository.find({
+      where: { calendarEventId: Any(calendarEventIds) },
+      select: {
+        id: true,
+        status: true,
+        applicationId: true,
+        calendarEventId: true,
+      },
+    });
   }
 
   async getCalendarEventsFromObjectRecord({
