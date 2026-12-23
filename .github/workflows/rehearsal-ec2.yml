@@ -1,0 +1,92 @@
+name: Isolated EC2 transport
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  artifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: read
+      deployments: read
+    outputs:
+      sha: ${{ steps.certify.outputs.sha }}
+      image: ${{ steps.certify.outputs.image }}
+    steps:
+      - name: Check caller and branch
+        run: |
+          [[ "$GITHUB_REPOSITORY" == SpeculativeTechnologies/CRM ]] || exit 1
+          [[ "$GITHUB_WORKFLOW" == 'Rehearse AWS release' ]] || exit 1
+          [[ "$GITHUB_REF" == refs/heads/codex/aws-release-rehearsal ]] || exit 1
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Identify the already released artifact and verify exact CI
+        id: certify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/production-target" --jq .object.sha)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          git merge-base --is-ancestor "$sha" origin/main
+          node .github/scripts/release-record.mjs artifact "$sha"
+
+  exercise:
+    needs: artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: ec2-rehearsal
+    permissions:
+      checks: read
+      contents: read
+      deployments: read
+      packages: read
+      id-token: write
+    env:
+      SHA: ${{ needs.artifact.outputs.sha }}
+      IMAGE: ${{ needs.artifact.outputs.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Recheck the approved revision and release before requesting access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ secrets.CRM_REHEARSAL_CONFIG }}
+        run: |
+          set -euo pipefail
+          jq -e 'type == "object" and length == 10 and all(.[]; type == "string" and
+            test("^[a-zA-Z0-9.:/+_-]+$"))' <<<"$CONFIG" >/dev/null
+          jq -r '.[] | "::add-mask::" + .' <<<"$CONFIG"
+          [[ "$(jq -er .workflowSha <<<"$CONFIG")" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(jq -er .purpose <<<"$CONFIG")" == synthetic-rehearsal ]] || exit 1
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/production-target" --jq .object.sha)" == "$SHA" ]] || exit 1
+          git merge-base --is-ancestor "$SHA" origin/main
+          record=$(GITHUB_OUTPUT='' node .github/scripts/release-record.mjs artifact "$SHA")
+          [[ "$(jq -er .image <<<"$record")" == "$IMAGE" ]] || exit 1
+
+      - name: Obtain access to the single disposable target
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: ${{ fromJSON(secrets.CRM_REHEARSAL_CONFIG).roleArn }}
+          aws-region: ${{ fromJSON(secrets.CRM_REHEARSAL_CONFIG).region }}
+          role-session-name: rehearsal-${{ github.run_id }}
+          role-duration-seconds: 2700
+          mask-aws-account-id: true
+
+      - name: Exercise the restricted synthetic upgrade and structural checks
+        env:
+          CRM_REHEARSAL_CONFIG: ${{ secrets.CRM_REHEARSAL_CONFIG }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash deploy/cloud-ec2-rehearsal.sh
