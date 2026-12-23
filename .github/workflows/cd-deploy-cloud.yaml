@@ -5,7 +5,7 @@
 # repository variables rather than being written here, because this repository is
 # public.
 #
-# This is the only thing that deploys a cloud box. deploy-staging.yml and
+# This deploys Google Cloud boxes. deploy-staging.yml and
 # deploy-production.yml decide what may go out and then wait on a run of this.
 #
 # It used to also trigger on pushes to the staging-target and production-target
@@ -78,6 +78,7 @@ jobs:
       - name: Resolve target
         id: target
         env:
+          TRANSPORT: ${{ vars.PRODUCTION_TRANSPORT }}
           REQUESTED_ENVIRONMENT: ${{ github.event.inputs.environment || github.event.client_payload.environment }}
           REQUESTED_SHA: ${{ github.event.inputs.sha || github.event.client_payload.sha }}
           REQUESTED_IMAGE: ${{ github.event.inputs.image || github.event.client_payload.image }}
@@ -99,6 +100,7 @@ jobs:
           # GCP_ZONE stays the fallback so neither environment needs its own
           # variable set until it actually diverges.
           if [ "$ENV_NAME" = "production" ]; then
+            [[ -z "$TRANSPORT" || "$TRANSPORT" == google ]] || { echo 'Google deployment disabled'; exit 1; }
             echo "vm=${{ vars.GCP_PRODUCTION_VM }}" >> "$GITHUB_OUTPUT"
             ZONE="${{ vars.GCP_PRODUCTION_ZONE || vars.GCP_ZONE }}"
           else
@@ -107,9 +109,11 @@ jobs:
           fi
           [ -n "$ZONE" ] || { echo "no zone configured for $ENV_NAME"; exit 1; }
           echo "zone=$ZONE"
-          echo "zone=$ZONE" >> "$GITHUB_OUTPUT"
-          echo "env_name=$ENV_NAME" >> "$GITHUB_OUTPUT"
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "zone=$ZONE"
+            echo "env_name=$ENV_NAME"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Recheck promotion identity before touching the box
         env:
@@ -137,8 +141,9 @@ jobs:
         run: |
           kind=staged-artifact
           [ "$RELEASE_ENVIRONMENT" != production ] || kind=production-artifact
-          export RELEASE_PAYLOAD="$(jq -nc --arg sha "$SHA" --arg image "$IMAGE" --arg kind "$kind" \
+          RELEASE_PAYLOAD="$(jq -nc --arg sha "$SHA" --arg image "$IMAGE" --arg kind "$kind" \
             '{kind:$kind,sha:$sha,image:$image}')"
+          export RELEASE_PAYLOAD
           node .github/scripts/release-record.mjs publish "$SHA"
 
       - uses: google-github-actions/auth@v2

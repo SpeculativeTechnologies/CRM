@@ -30,7 +30,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  promote_ec2:
+    if: vars.PRODUCTION_TRANSPORT == 'ec2'
+    uses: ./.github/workflows/production-ec2.yml
+    permissions:
+      contents: write
+      deployments: write
+      checks: read
+      actions: read
+      packages: read
+      id-token: write
+    with:
+      ref: ${{ inputs.ref }}
+    secrets:
+      CRM_EC2_CONFIG: ${{ secrets.CRM_EC2_CONFIG }}
+      SLACK_DEPLOY_WEBHOOK: ${{ secrets.SLACK_DEPLOY_WEBHOOK }}
+
   promote:
+    if: vars.PRODUCTION_TRANSPORT != 'ec2'
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -38,6 +55,13 @@ jobs:
       deployments: write
       actions: read # to read the cd-deploy-cloud run this waits on
     steps:
+      - name: Check the selected production transport
+        env:
+          TRANSPORT: ${{ vars.PRODUCTION_TRANSPORT }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ -z "$TRANSPORT" || "$TRANSPORT" == google ]]
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -104,8 +128,9 @@ jobs:
           IMAGE: ${{ steps.artifact.outputs.image }}
           RELEASE_ENVIRONMENT: production
         run: |
-          export RELEASE_PAYLOAD="$(jq -nc --arg sha "$SHA" --arg image "$IMAGE" \
+          RELEASE_PAYLOAD="$(jq -nc --arg sha "$SHA" --arg image "$IMAGE" \
             '{kind:"production-artifact",sha:$sha,image:$image}')"
+          export RELEASE_PAYLOAD
           node .github/scripts/release-record.mjs publish "$SHA"
 
       # So that promotion can be delegated without the production owner having
