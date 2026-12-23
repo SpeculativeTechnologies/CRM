@@ -10,11 +10,14 @@ import {
   RecordShareRowCause,
 } from 'twenty-shared/types';
 
+import { LogicFunctionDriverType } from 'src/engine/core-modules/logic-function/logic-function-drivers/interfaces/logic-function-driver.interface';
 import { LogicFunctionTriggerJob } from 'src/engine/core-modules/logic-function/logic-function-trigger/jobs/logic-function-trigger.job';
 import { CallDatabaseEventTriggerJobsJob } from 'src/engine/core-modules/logic-function/logic-function-trigger/triggers/database-event/call-database-event-trigger-jobs.job';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { ApplicationJobEnqueueThrottlerService } from 'src/engine/core-modules/message-queue/services/application-job-enqueue-throttler.service';
 import { getQueueToken } from 'src/engine/core-modules/message-queue/utils/get-queue-token.util';
+import { NodeEnvironment } from 'src/engine/core-modules/twenty-config/interfaces/node-environment.interface';
+import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { createEmptyFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/constant/create-empty-flat-entity-maps.constant';
 import { addFlatEntityToFlatEntityMapsOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/add-flat-entity-to-flat-entity-maps-or-throw.util';
 import { getFlatFieldMetadataMock } from 'src/engine/metadata-modules/flat-field-metadata/__mocks__/get-flat-field-metadata.mock';
@@ -129,6 +132,8 @@ describe('CallDatabaseEventTriggerJobsJob', () => {
   let job: CallDatabaseEventTriggerJobsJob;
   let messageQueueService: { bulkAdd: jest.Mock };
   let recordShareStorageService: { findByRecordIds: jest.Mock };
+  let environment: NodeEnvironment;
+  let driver: LogicFunctionDriverType;
   let cacheData: Record<string, unknown>;
 
   const buildBatch = (
@@ -149,6 +154,8 @@ describe('CallDatabaseEventTriggerJobsJob', () => {
     );
 
   beforeEach(async () => {
+    environment = NodeEnvironment.DEVELOPMENT;
+    driver = LogicFunctionDriverType.LOCAL;
     cacheData = {
       featureFlagsMap: {},
       flatLogicFunctionMaps: buildMaps([
@@ -187,6 +194,13 @@ describe('CallDatabaseEventTriggerJobsJob', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CallDatabaseEventTriggerJobsJob,
+        {
+          provide: TwentyConfigService,
+          useValue: {
+            get: (key: 'NODE_ENV' | 'LOGIC_FUNCTION_TYPE') =>
+              ({ NODE_ENV: environment, LOGIC_FUNCTION_TYPE: driver })[key],
+          },
+        },
         RecordAccessPolicyService,
         {
           provide: getQueueToken(MessageQueue.logicFunctionQueue),
@@ -224,6 +238,29 @@ describe('CallDatabaseEventTriggerJobsJob', () => {
 
     job = module.get(CallDatabaseEventTriggerJobsJob);
   });
+
+  it('should skip database triggers when development has disabled logic functions', async () => {
+    driver = LogicFunctionDriverType.DISABLED;
+
+    await job.handle(buildBatch([buildEvent('record-1', { name: 'New' })]));
+
+    expect(messageQueueService.bulkAdd).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [NodeEnvironment.DEVELOPMENT, LogicFunctionDriverType.LAMBDA],
+    [NodeEnvironment.PRODUCTION, LogicFunctionDriverType.DISABLED],
+  ] as const)(
+    'should preserve dispatch for %s with %s',
+    async (nodeEnvironment, driverType) => {
+      environment = nodeEnvironment;
+      driver = driverType;
+
+      await job.handle(buildBatch([buildEvent('record-1', { name: 'New' })]));
+
+      expect(messageQueueService.bulkAdd).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('should enqueue the events of an object the application role reads', async () => {
     const event = buildEvent('record-1', { name: 'New', salary: 10 });
