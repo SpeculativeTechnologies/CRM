@@ -1,6 +1,9 @@
 name: Isolated EC2 transport
 on:
   workflow_call:
+    secrets:
+      CRM_REHEARSAL_CONFIG:
+        required: true
 
 permissions: {}
 
@@ -65,6 +68,7 @@ jobs:
           CONFIG: ${{ secrets.CRM_REHEARSAL_CONFIG }}
         run: |
           set -euo pipefail
+          : "${CONFIG:?Missing protected rehearsal configuration}"
           jq -e 'type == "object" and length == 10 and all(.[]; type == "string" and
             test("^[a-zA-Z0-9.:/+_-]+$"))' <<<"$CONFIG" >/dev/null
           jq -r '.[] | "::add-mask::" + .' <<<"$CONFIG"

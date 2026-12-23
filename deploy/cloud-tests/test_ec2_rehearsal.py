@@ -69,8 +69,16 @@ class RehearsalTests(unittest.TestCase):
         self.assertEqual((self.path / "fields").read_text().splitlines()[-1], "dummy-token")
         self.assertFalse(any(self.path.rglob("key")))
 
+    def test_rehearsal_config_is_passed_by_name_after_review(self):
+        caller = WORKFLOW.with_name("rehearse-aws.yml").read_text()
+        callee = WORKFLOW.read_text()
+        self.assertIn("CRM_REHEARSAL_CONFIG: ${{ secrets.CRM_REHEARSAL_CONFIG }}", caller)
+        self.assertIn("CRM_REHEARSAL_CONFIG:\n        required: true", callee)
+        self.assertLess(callee.index("environment: ec2-rehearsal"), callee.index("secrets.CRM_REHEARSAL_CONFIG"))
+        self.assertLess(callee.index("CONFIG:?"), callee.index("aws-actions/configure-aws-credentials"))
+
     def test_workflow_cannot_promote_or_write_release_records(self):
-        workflow = WORKFLOW.read_text()
+        workflow = WORKFLOW.with_name("rehearse-aws.yml").read_text() + WORKFLOW.read_text()
         self.assertIn("environment: ec2-rehearsal", workflow)
         self.assertIn("packages: read", workflow)
         self.assertIn("CRM_REHEARSAL_CONFIG", workflow)

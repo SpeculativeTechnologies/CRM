@@ -16,6 +16,8 @@ jobs:
   trial:
     if: github.repository == 'SpeculativeTechnologies/CRM' && github.ref == 'refs/heads/codex/aws-release-rehearsal'
     uses: ./.github/workflows/rehearsal-ec2.yml
+    secrets:
+      CRM_REHEARSAL_CONFIG: ${{ secrets.CRM_REHEARSAL_CONFIG }}
     permissions:
       contents: read
       checks: read
