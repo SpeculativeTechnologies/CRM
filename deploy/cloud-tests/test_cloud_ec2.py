@@ -12,6 +12,20 @@ SCRIPT = ROOT / "deploy/cloud-ec2-release.sh"
 FINGERPRINT = "SHA256:" + "A" * 43
 
 
+class ReleaseEnvironmentTests(unittest.TestCase):
+    def test_caller_names_the_protected_configuration(self):
+        workflows = ROOT / ".github/workflows"
+        caller = (workflows / "deploy-production.yml").read_text()
+        callee = (workflows / "production-ec2.yml").read_text()
+        ec2_job = caller.split("  promote_ec2:", 1)[1].split("\n  promote:", 1)[0]
+        self.assertIn("uses: ./.github/workflows/production-ec2.yml", ec2_job)
+        self.assertIn("CRM_EC2_CONFIG: ${{ secrets.CRM_EC2_CONFIG }}", ec2_job)
+        self.assertNotIn("secrets: inherit", ec2_job)
+        self.assertIn("CRM_EC2_CONFIG:\n        required: true", callee)
+        self.assertLess(callee.index("environment: production"), callee.index("secrets.CRM_EC2_CONFIG"))
+        self.assertLess(callee.index("CONFIG:?"), callee.index("aws-actions/configure-aws-credentials"))
+
+
 class ReleaseTransportTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

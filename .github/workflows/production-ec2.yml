@@ -7,9 +7,10 @@ on:
         required: true
         type: string
     secrets:
-      # Resolved on the production environment, never supplied by the caller.
+      # The caller must name this secret even when only the protected
+      # environment supplies its value. Validate the value after approval.
       CRM_EC2_CONFIG:
-        required: false
+        required: true
       SLACK_DEPLOY_WEBHOOK:
         required: false
 
@@ -104,6 +105,7 @@ jobs:
           CONFIG: ${{ secrets.CRM_EC2_CONFIG }}
         run: |
           set -euo pipefail
+          : "${CONFIG:?Missing protected EC2 configuration}"
           jq -e 'type == "object" and length > 0 and all(.[]; type == "string" and
             test("^[a-zA-Z0-9.:/+_-]+$"))' <<<"$CONFIG" >/dev/null
           jq -r '.[] | "::add-mask::" + .' <<<"$CONFIG"

@@ -43,6 +43,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
     secrets:
+      CRM_EC2_CONFIG: ${{ secrets.CRM_EC2_CONFIG }}
       SLACK_DEPLOY_WEBHOOK: ${{ secrets.SLACK_DEPLOY_WEBHOOK }}
 
   promote:
