@@ -6,6 +6,7 @@ import { type CalendarEventSavePlan } from 'src/modules/calendar/calendar-event-
 import { type CalendarChannelEventAssociationWorkspaceEntity } from 'src/modules/calendar/common/standard-objects/calendar-channel-event-association.workspace-entity';
 import { type FetchedCalendarEvent } from 'src/modules/calendar/common/types/fetched-calendar-event.type';
 import { type FetchedParticipantWithCalendarEventId } from 'src/modules/calendar/common/types/fetched-participant-with-calendar-event-id.type';
+import { isLargeContactList } from 'src/modules/contact-creation-manager/utils/is-large-contact-list.util';
 
 export const buildCalendarEventSaveOperations = ({
   fetchedCalendarEvents,
@@ -23,6 +24,7 @@ export const buildCalendarEventSaveOperations = ({
     ]),
   );
 
+  const largeCalendarEventIds = new Set<string>();
   const saveOperations: CalendarEventSaveOperations = {
     calendarEventsToInsert: [],
     calendarEventsToUpdate: [],
@@ -62,9 +64,15 @@ export const buildCalendarEventSaveOperations = ({
     const existingAssociation =
       existingAssociationByEventExternalId.get(eventExternalId);
 
-    if (isDefined(existingAssociation)) {
-      const { calendarEventId } = existingAssociation;
+    const calendarEventId = existingAssociation?.calendarEventId ?? uuid();
 
+    // Later syncs insert only new guests. Classify the full invitation before
+    // computing the participant diff so even a single addition is covered.
+    if (isLargeContactList(participants.map(({ handle }) => handle))) {
+      largeCalendarEventIds.add(calendarEventId);
+    }
+
+    if (isDefined(existingAssociation)) {
       saveOperations.calendarEventsToUpdate.push({
         criteria: calendarEventId,
         partialEntity: calendarEvent,
@@ -82,8 +90,6 @@ export const buildCalendarEventSaveOperations = ({
 
       continue;
     }
-
-    const calendarEventId = uuid();
 
     saveOperations.calendarEventsToInsert.push({
       id: calendarEventId,
@@ -104,6 +110,7 @@ export const buildCalendarEventSaveOperations = ({
   }
 
   return {
+    largeCalendarEventIds,
     saveOperations,
     participantsOfNewEvents,
     participantsOfExistingEvents,

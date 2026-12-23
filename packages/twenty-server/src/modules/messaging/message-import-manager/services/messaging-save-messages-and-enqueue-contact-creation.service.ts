@@ -21,6 +21,8 @@ import {
   CreateCompanyAndContactJob,
   type CreateCompanyAndContactJobData,
 } from 'src/modules/contact-creation-manager/jobs/create-company-and-contact.job';
+import { isLargeContactList } from 'src/modules/contact-creation-manager/utils/is-large-contact-list.util';
+import { MessageDirection } from 'src/modules/messaging/common/enums/message-direction.enum';
 import {
   type Participant,
   type ParticipantWithMessageId,
@@ -89,50 +91,74 @@ export class MessagingSaveMessagesAndEnqueueContactCreationService {
                   message.externalId,
                 );
 
-                return messageId
-                  ? message.participants.map((participant: Participant) => {
-                      const fromHandle =
-                        message.participants.find(
-                          (p) => p.role === MessageParticipantRole.FROM,
-                        )?.handle || '';
+                if (!messageId) {
+                  return [];
+                }
 
-                      const isMessageSentByConnectedAccount =
-                        handleAliases.includes(fromHandle) ||
-                        fromHandle === connectedAccount.handle;
+                const fromHandle =
+                  message.participants.find(
+                    (participant) =>
+                      participant.role === MessageParticipantRole.FROM,
+                  )?.handle || '';
 
-                      const isParticipantConnectedAccount =
-                        handleAliases.includes(participant.handle) ||
-                        participant.handle === connectedAccount.handle;
+                const isMessageSentByConnectedAccount =
+                  handleAliases.includes(fromHandle) ||
+                  fromHandle === connectedAccount.handle;
 
-                      const isExcludedByNonProfessionalEmails =
-                        messageChannel.excludeNonProfessionalEmails &&
-                        !isWorkEmail(participant.handle);
+                // A shared recipient list is not a relationship. Keep the
+                // participants for matching, but only consider the sender for creation.
+                const isLargeIncomingEmail =
+                  message.direction === MessageDirection.INCOMING &&
+                  !isMessageSentByConnectedAccount &&
+                  (messageChannel.type === MessageChannelType.EMAIL ||
+                    messageChannel.type === MessageChannelType.EMAIL_GROUP) &&
+                  isLargeContactList(
+                    message.participants
+                      .filter(
+                        ({ role }) =>
+                          role === MessageParticipantRole.TO ||
+                          role === MessageParticipantRole.CC ||
+                          role === MessageParticipantRole.BCC,
+                      )
+                      .map(({ handle }) => handle),
+                    fromHandle,
+                  );
 
-                      const isExcludedByGroupEmails =
-                        messageChannel.excludeGroupEmails &&
-                        isGroupEmail(participant.handle);
+                return message.participants.map((participant: Participant) => {
+                  const isParticipantConnectedAccount =
+                    handleAliases.includes(participant.handle) ||
+                    participant.handle === connectedAccount.handle;
 
-                      // Drafts are outgoing, so don't turn recipients of an
-                      // unsent email into CRM contacts.
-                      const shouldCreateContact =
-                        !message.isDraft &&
-                        !!participant.handle &&
-                        !isParticipantConnectedAccount &&
-                        !isExcludedByNonProfessionalEmails &&
-                        !isExcludedByGroupEmails &&
-                        (messageChannel.contactAutoCreationPolicy ===
-                          MessageChannelContactAutoCreationPolicy.SENT_AND_RECEIVED ||
-                          (messageChannel.contactAutoCreationPolicy ===
-                            MessageChannelContactAutoCreationPolicy.SENT &&
-                            isMessageSentByConnectedAccount));
+                  const isExcludedByNonProfessionalEmails =
+                    messageChannel.excludeNonProfessionalEmails &&
+                    !isWorkEmail(participant.handle);
 
-                      return {
-                        ...participant,
-                        messageId,
-                        shouldCreateContact,
-                      };
-                    })
-                  : [];
+                  const isExcludedByGroupEmails =
+                    messageChannel.excludeGroupEmails &&
+                    isGroupEmail(participant.handle);
+
+                  // Drafts are outgoing, so don't turn recipients of an
+                  // unsent email into CRM contacts.
+                  const shouldCreateContact =
+                    !message.isDraft &&
+                    (!isLargeIncomingEmail ||
+                      participant.role === MessageParticipantRole.FROM) &&
+                    !!participant.handle &&
+                    !isParticipantConnectedAccount &&
+                    !isExcludedByNonProfessionalEmails &&
+                    !isExcludedByGroupEmails &&
+                    (messageChannel.contactAutoCreationPolicy ===
+                      MessageChannelContactAutoCreationPolicy.SENT_AND_RECEIVED ||
+                      (messageChannel.contactAutoCreationPolicy ===
+                        MessageChannelContactAutoCreationPolicy.SENT &&
+                        isMessageSentByConnectedAccount));
+
+                  return {
+                    ...participant,
+                    messageId,
+                    shouldCreateContact,
+                  };
+                });
               });
 
               const savedMessageParticipants =

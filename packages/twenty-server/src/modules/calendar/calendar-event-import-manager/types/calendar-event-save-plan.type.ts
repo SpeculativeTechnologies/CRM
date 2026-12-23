@@ -2,6 +2,7 @@ import { type CalendarEventSaveOperations } from 'src/modules/calendar/calendar-
 import { type FetchedParticipantWithCalendarEventId } from 'src/modules/calendar/common/types/fetched-participant-with-calendar-event-id.type';
 
 export type CalendarEventSavePlan = {
+  largeCalendarEventIds: Set<string>;
   saveOperations: CalendarEventSaveOperations;
   participantsOfNewEvents: FetchedParticipantWithCalendarEventId[];
   participantsOfExistingEvents: FetchedParticipantWithCalendarEventId[];
